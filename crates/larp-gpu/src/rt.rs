@@ -1290,8 +1290,21 @@ unsafe impl Send for Slabs {}
 
 static SLABS: Mutex<Slabs> = Mutex::new(Slabs { by_id: BTreeMap::new(), next: 0, leases: 0, leased: 0 });
 
+#[cfg(feature = "diagnostics")]
+static SLABS_LOCK_WAIT_US: AtomicU64 = AtomicU64::new(0);
+#[cfg(feature = "diagnostics")]
+static SLABS_LOCK_ACQUIRES: AtomicU64 = AtomicU64::new(0);
+
 fn slabs() -> std::sync::MutexGuard<'static, Slabs> {
-    SLABS.lock().unwrap_or_else(|e| e.into_inner())
+    #[cfg(feature = "diagnostics")]
+    let started = std::time::Instant::now();
+    let guard = SLABS.lock().unwrap_or_else(|e| e.into_inner());
+    #[cfg(feature = "diagnostics")]
+    {
+        SLABS_LOCK_WAIT_US.fetch_add(started.elapsed().as_micros() as u64, Ordering::Relaxed);
+        SLABS_LOCK_ACQUIRES.fetch_add(1, Ordering::Relaxed);
+    }
+    guard
 }
 
 /// A structure's range of a [`Slab`]: its bytes are free again when its last holder drops it.
@@ -4790,6 +4803,14 @@ static FAILURES_SEEN: AtomicU64 = AtomicU64::new(0);
 /// of the sites with a candidate body.
 #[cfg(feature = "diagnostics")]
 pub(crate) fn report(frames: f64) {
+    let lock_wait_us = SLABS_LOCK_WAIT_US.swap(0, Ordering::Relaxed);
+    let lock_acquires = SLABS_LOCK_ACQUIRES.swap(0, Ordering::Relaxed);
+    tracing::debug!(
+        "  host ray tracing slabs lock: wait {:.1} us/frame, {:.2} us/acquire, {} acquisitions",
+        lock_wait_us as f64 / frames,
+        lock_wait_us as f64 / lock_acquires.max(1) as f64,
+        lock_acquires,
+    );
     let c: Vec<u64> = C.iter().map(|v| v.swap(0, Ordering::Relaxed)).collect();
     let pc: Vec<Vec<u64>> = P.iter().map(|p| p.iter().map(|v| v.swap(0, Ordering::Relaxed)).collect()).collect();
     let declared = std::mem::take(&mut *DECLARED.lock().unwrap_or_else(|e| e.into_inner()));
