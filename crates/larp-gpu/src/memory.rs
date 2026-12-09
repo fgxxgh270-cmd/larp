@@ -556,7 +556,7 @@ fn c_used(c: &Numbered, now: u64) {
 }
 
 #[cfg(feature = "diagnostics")]
-static MEMORY_LOCK_WAIT_US: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static MEMORY_LOCK_WAIT_NS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 #[cfg(feature = "diagnostics")]
 static MEMORY_LOCK_ACQUIRES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
@@ -567,7 +567,7 @@ fn memory() -> std::sync::MutexGuard<'static, Option<Memory>> {
     #[cfg(feature = "diagnostics")]
     {
         use std::sync::atomic::Ordering::Relaxed;
-        MEMORY_LOCK_WAIT_US.fetch_add(started.elapsed().as_micros() as u64, Relaxed);
+        MEMORY_LOCK_WAIT_NS.fetch_add(started.elapsed().as_nanos() as u64, Relaxed);
         MEMORY_LOCK_ACQUIRES.fetch_add(1, Relaxed);
     }
     guard
@@ -677,11 +677,11 @@ pub(crate) fn report(frames: f64) {
         per(w[W_IDLE]),
         mb(w[W_IDLE + 1]),
     );
-    let waits = MEMORY_LOCK_WAIT_US.swap(0, Relaxed);
+    let waits = MEMORY_LOCK_WAIT_NS.swap(0, Relaxed);
     let acquires = MEMORY_LOCK_ACQUIRES.swap(0, Relaxed);
     tracing::debug!(
-        "  title memory by address lock: wait {:.1} us/frame, {:.2} us/acquire, {} acquisitions",
-        waits as f64 / frames,
+        "  title memory by address lock: wait {:.1} us/frame, {:.1} ns/acquire, {} acquisitions",
+        waits as f64 / frames / 1_000.0,
         waits as f64 / acquires.max(1) as f64,
         acquires,
     );
