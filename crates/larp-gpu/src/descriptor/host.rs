@@ -525,9 +525,9 @@ impl HostHeap {
         let mode = std::env::var("LARP_DESCRIPTOR_STRIPES")
             .ok()
             .and_then(|v| v.parse().ok())
-            // A wider, hashed lock set reduces collisions between recording threads.
-            // LARP_DESCRIPTOR_STRIPES=0 restores the original 64-lock mapping.
-            .unwrap_or(1);
+            // Keep the original mapping by default until wider stripe sets are benchmarked.
+            // Set LARP_DESCRIPTOR_STRIPES=1 (1024) or =2 (16384) to compare them.
+            .unwrap_or(0);
         let stripes = Stripes::new(count as usize, mode);
         let h = HostHeap {
             heap,
